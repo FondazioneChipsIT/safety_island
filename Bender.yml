@@ -12,7 +12,7 @@ dependencies:
   axi:                  { git: "https://github.com/pulp-platform/axi.git",                  version: 0.39.1 }
   axi_riscv_atomics:    { git: "https://github.com/pulp-platform/axi_riscv_atomics.git",    version: 0.8.1 }
   redundancy_cells:     { git: "https://github.com/pulp-platform/redundancy_cells.git",     rev: "6a011b6" } # `hmr-alt` branch
-  riscv-dbg:            { git: "https://github.com/pulp-platform/riscv-dbg.git",            version: 0.8.1 }
+  riscv-dbg:            { git: "https://github.com/pulp-platform/riscv-dbg.git",            version: 0.10.1 }
   tech_cells_generic:   { git: "https://github.com/pulp-platform/tech_cells_generic.git",   version: 0.2.12 }
   register_interface:   { git: "https://github.com/pulp-platform/register_interface.git",   version: 0.4.1 }
   cv32e40px:            { git: "https://github.com/FondazioneChipsIT/cv32e40px.git",        rev: "25e3330" } # `eg/safety-island-port` branch
@@ -22,11 +22,16 @@ dependencies:
   obi:                  { git: "https://github.com/pulp-platform/obi.git",                  version: 0.1.1 }
   unbent:               { git: "https://github.com/pulp-platform/unbent.git",               version: 0.1.6 }
   axi_obi:              { git: "https://github.com/pulp-platform/axi_obi.git",              version: 0.1.0 }
+  idma:                 { git: "https://github.com/pulp-platform/idma.git",                 version: 0.7.4 }
 
 sources:
   # Level 1
   - rtl/safety_island_pkg.sv
   - rtl/soc_ctrl/safety_soc_ctrl_reg_pkg.sv
+  - rtl/dma/idma_reg32_2d_addrmap_pkg.sv
+  - rtl/dma/idma_reg32_2d_reg_pkg.sv
+  - rtl/dma/idma_reg32_2d_reg_top.sv
+  - rtl/dma/idma_reg32_2d_top.sv
   - target: carfield
     files:
       - rtl/safety_island_bootrom_carfield.sv
@@ -38,6 +43,7 @@ sources:
       - rtl/tb/tb_fs_handler.sv
       - rtl/tb/riscv_pkg.sv
   # Level 2
+  - rtl/dma/safety_island_dma.sv
   - rtl/safety_core_wrap.sv
   - rtl/soc_ctrl/safety_soc_ctrl_reg_top.sv
   # Level 3

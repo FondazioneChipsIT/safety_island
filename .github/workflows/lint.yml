@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.9'
+          python-version: '3.11'
           cache: 'pip'
       - name: Install Bender
         uses: pulp-platform/pulp-actions/bender-install@v2
@@ -43,6 +43,10 @@ jobs:
           exclude_paths: |
             ./rtl/soc_ctrl/safety_soc_ctrl_reg_pkg.sv
             ./rtl/soc_ctrl/safety_soc_ctrl_reg_top.sv
+            ./rtl/dma/idma_reg32_2d_addrmap_pkg.sv
+            ./rtl/dma/idma_reg32_2d_reg_pkg.sv
+            ./rtl/dma/idma_reg32_2d_reg_top.sv
+            ./rtl/dma/idma_reg32_2d_top.sv
             ./rtl/tb/jtag_pkg.sv
             ./rtl/tb/riscv_pkg.sv
             ./rtl/tb/tb_fs_handler.sv

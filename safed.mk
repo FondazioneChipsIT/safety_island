@@ -66,9 +66,26 @@ $(SAFED_HW_DIR)/safety_island_bootrom_carfield.sv:
 	$(MAKE) -C$(SAFED_BOOT_DIR) clean safety_island_bootrom.sv CARFIELD=1
 	cp $(SAFED_BOOT_DIR)/safety_island_bootrom.sv $(SAFED_HW_DIR)/safety_island_bootrom_carfield.sv
 
+# Register frontend of the iDMA (32-bit addresses, 2D transfers, OBI configuration port) and
+# its C header, generated from the SystemRDL description of the `idma` dependency by its own
+# `idma.mk`. That makefile decides by itself what is out of date, so the files follow the iDMA
+# version of Bender.lock. It runs through `uv` by default: the Python of this flow is used
+# instead. Needs `bc` and the PeakRDL packages of requirements.txt.
+IDMA_GEN_DIR  := $(abspath $(SAFED_HW_DIR))/dma
+IDMA_FE_FILES := $(addprefix $(IDMA_GEN_DIR)/idma_reg32_2d_, \
+                   addrmap_pkg.sv reg_pkg.sv reg_top.sv top.sv regs_unpacked.h)
+
+.PHONY: safed-idma-gen
+## Generate the iDMA register frontend
+safed-idma-gen: $(SAFED_ROOT)/.deps
+	mkdir -p $(IDMA_GEN_DIR)
+	idma=$$($(BENDER) path idma) && $(MAKE) -f $$idma/idma.mk IDMA_ROOT=$$idma \
+		IDMA_RTL_DIR=$(IDMA_GEN_DIR) IDMA_SW_DIR=$(IDMA_GEN_DIR) IDMA_REG_CPUIF=obi-flat \
+		PYTHON="$(PYTHON3)" PEAKRDL="$(PYTHON3) -m peakrdl" $(IDMA_FE_FILES)
+
 .PHONY: safed-hw-gen safed-bootrom-gen
 ## Generate Safety Island HW sources
-safed-hw-gen: $(SAFED_HW_DIR)/soc_ctrl/safety_soc_ctrl_reg_pkg.sv $(SAFED_HW_DIR)/soc_ctrl/safety_soc_ctrl_reg_top.sv
+safed-hw-gen: $(SAFED_HW_DIR)/soc_ctrl/safety_soc_ctrl_reg_pkg.sv $(SAFED_HW_DIR)/soc_ctrl/safety_soc_ctrl_reg_top.sv safed-idma-gen
 ## Generate Safety Island bootrom
 safed-bootrom-gen: $(SAFED_HW_DIR)/safety_island_bootrom.sv $(SAFED_HW_DIR)/safety_island_bootrom_carfield.sv
 

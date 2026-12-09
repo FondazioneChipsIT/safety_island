@@ -85,7 +85,8 @@ module safety_island_top import safety_island_pkg::*; #(
   localparam bit [31:0] BaseAddr32     = BaseAddr[31:0];
   localparam bit [31:0] PeriphBaseAddr = BaseAddr32+PeriphOffset;
 
-  localparam int unsigned NumManagers = 5; // AXI, DBG, Core Instr, Core Data, Core Shadow
+  // AXI, DBG, Core Instr, Core Data, Core Shadow and, if used, the DMA read and write ports
+  localparam int unsigned NumManagers = 5 + (SafetyIslandCfg.UseDMA ? 2 : 0);
 
   // typedef obi for default config
   localparam obi_pkg::obi_optional_cfg_t MgrObiOptionalCfg= '{
@@ -169,11 +170,11 @@ module safety_island_top import safety_island_pkg::*; #(
                        logic[(DataWidth/8)-1:0]);
 
 `ifdef TARGET_SIMULATION
+  localparam int unsigned NumPeriphs     = 10;
+  localparam int unsigned NumPeriphRules = 9;
+`else
   localparam int unsigned NumPeriphs     = 9;
   localparam int unsigned NumPeriphRules = 8;
-`else
-  localparam int unsigned NumPeriphs     = 8;
-  localparam int unsigned NumPeriphRules = 7;
 `endif
 
   localparam int unsigned NumSubordinates = 2 + SafetyIslandCfg.NumBanks;
@@ -223,12 +224,15 @@ module safety_island_top import safety_island_pkg::*; #(
        end_addr: PeriphBaseAddr+TimerAddrOffset+        TimerAddrRange},         // 6: Timer
     '{ idx: PeriphCoreLocal,
        start_addr: PeriphBaseAddr+CoreLocalAddrOffset,
-       end_addr: PeriphBaseAddr+CoreLocalAddrOffset+    CoreLocalAddrRange}      // 7: Core-Local
+       end_addr: PeriphBaseAddr+CoreLocalAddrOffset+    CoreLocalAddrRange},     // 7: Core-Local
+    '{ idx: PeriphDmaCfg,
+       start_addr: PeriphBaseAddr+DmaCfgAddrOffset,
+       end_addr: PeriphBaseAddr+DmaCfgAddrOffset+       DmaCfgAddrRange}         // 8: DMA config
 `ifdef TARGET_SIMULATION
     ,
     '{ idx: PeriphTBPrintf,
        start_addr: PeriphBaseAddr+TBPrintfAddrOffset,
-       end_addr: PeriphBaseAddr+TBPrintfAddrOffset+     TBPrintfAddrRange}       // 8: TBPrintf
+       end_addr: PeriphBaseAddr+TBPrintfAddrOffset+     TBPrintfAddrRange}       // 9: TBPrintf
 `endif
   };
 
@@ -273,6 +277,10 @@ module safety_island_top import safety_island_pkg::*; #(
   // axi input bus
   mgr_obi_req_t axi_input_obi_req;
   mgr_obi_rsp_t axi_input_obi_rsp;
+
+  // DMA buses: read and write
+  mgr_obi_req_t [1:0] dma_obi_req;
+  mgr_obi_rsp_t [1:0] dma_obi_rsp;
 
   // -----------------
   // Subordinate buses
@@ -350,6 +358,10 @@ module safety_island_top import safety_island_pkg::*; #(
   safety_reg_req_t cl_periph_reg_req;
   safety_reg_rsp_t cl_periph_reg_rsp;
 
+  // DMA config bus
+  sbr_obi_req_t dma_cfg_obi_req;
+  sbr_obi_rsp_t dma_cfg_obi_rsp;
+
 `ifdef TARGET_SIMULATION
   // TBPrintf bus
   sbr_obi_req_t tbprintf_obi_req;
@@ -374,6 +386,8 @@ module safety_island_top import safety_island_pkg::*; #(
   assign all_periph_obi_rsp[PeriphCoreLocal]  = cl_periph_obi_rsp;
   assign timer_obi_req                        = all_periph_obi_req[PeriphTimer];
   assign all_periph_obi_rsp[PeriphTimer]      = timer_obi_rsp;
+  assign dma_cfg_obi_req                      = all_periph_obi_req[PeriphDmaCfg];
+  assign all_periph_obi_rsp[PeriphDmaCfg]     = dma_cfg_obi_rsp;
 `ifdef TARGET_SIMULATION
   assign tbprintf_obi_req                     = all_periph_obi_req[PeriphTBPrintf];
   assign all_periph_obi_rsp[PeriphTBPrintf]   = tbprintf_obi_rsp;
@@ -476,6 +490,7 @@ module safety_island_top import safety_island_pkg::*; #(
   logic dmi_rst_n, dmi_req_valid, dmi_req_ready, dmi_resp_valid, dmi_resp_ready;
   dm::dmi_req_t dmi_req;
   dm::dmi_resp_t dmi_resp;
+  logic dm_ndmreset;
 
   dmi_jtag #(
     .IdcodeValue(SafetyIslandCfg.PulpJtagIdCode)
@@ -510,7 +525,11 @@ module safety_island_top import safety_island_pkg::*; #(
     .clk_i,
     .rst_ni,
     .testmode_i           ( test_enable_i  ),
-    .ndmreset_o           (),
+    .next_dm_addr_i       ( '0             ),
+    // ndmreset is not used outside the debug module: acknowledging it at once sets `havereset`
+    // as riscv-dbg 0.8.1 did while `ndmreset_o` was asserted
+    .ndmreset_o           ( dm_ndmreset    ),
+    .ndmreset_ack_i       ( dm_ndmreset    ),
     .dmactive_o           (),
     .debug_req_o          ( debug_req                ),
     .unavailable_i        ( ~ActuallySelectableHarts ),
@@ -566,8 +585,66 @@ module safety_island_top import safety_island_pkg::*; #(
   end
 
   // -----------------
+  // DMA
+  // -----------------
+
+  if (SafetyIslandCfg.UseDMA) begin : gen_dma_unit
+    safety_island_dma #(
+      .ObiCfg           ( MgrObiCfg        ),
+      .obi_a_chan_t     ( mgr_obi_a_chan_t ),
+      .obi_r_chan_t     ( mgr_obi_r_chan_t ),
+      .obi_req_t        ( mgr_obi_req_t    ),
+      .obi_rsp_t        ( mgr_obi_rsp_t    ),
+      .cfg_obi_a_chan_t ( sbr_obi_a_chan_t ),
+      .cfg_obi_req_t    ( sbr_obi_req_t    ),
+      .cfg_obi_rsp_t    ( sbr_obi_rsp_t    )
+    ) i_dma (
+      .clk_i,
+      .rst_ni,
+      .test_mode_i   ( test_enable_i   ),
+      .cfg_obi_req_i ( dma_cfg_obi_req ),
+      .cfg_obi_rsp_o ( dma_cfg_obi_rsp ),
+      .obi_req_o     ( dma_obi_req     ),
+      .obi_rsp_i     ( dma_obi_rsp     )
+    );
+  end else begin : gen_dma_cfg_err
+    obi_err_sbr #(
+      .ObiCfg      ( SbrObiCfg     ),
+      .obi_req_t   ( sbr_obi_req_t ),
+      .obi_rsp_t   ( sbr_obi_rsp_t ),
+      .NumMaxTrans ( 1             ),
+      .RspData     ( 32'hBADCAB1E  )
+    ) i_dma_cfg_err (
+      .clk_i,
+      .rst_ni,
+      .testmode_i ( test_enable_i   ),
+      .obi_req_i  ( dma_cfg_obi_req ),
+      .obi_rsp_o  ( dma_cfg_obi_rsp )
+    );
+  end
+
+  // -----------------
   // Main Interconnect
   // -----------------
+
+  mgr_obi_req_t [NumManagers-1:0] all_obi_mgr_req;
+  mgr_obi_rsp_t [NumManagers-1:0] all_obi_mgr_rsp;
+
+  assign all_obi_mgr_req[4:0] = {axi_input_obi_req,
+                                 core_instr_obi_req,
+                                 core_data_obi_req,
+                                 core_shadow_obi_req,
+                                 dbg_req_obi_req};
+  assign {axi_input_obi_rsp,
+          core_instr_obi_rsp,
+          core_data_obi_rsp,
+          core_shadow_obi_rsp,
+          dbg_req_obi_rsp} = all_obi_mgr_rsp[4:0];
+
+  if (SafetyIslandCfg.UseDMA) begin : gen_connect_dma_xbar_mgr
+    assign all_obi_mgr_req[6:5] = dma_obi_req;
+    assign dma_obi_rsp          = all_obi_mgr_rsp[6:5];
+  end
 
   obi_xbar #(
     .SbrPortObiCfg      ( MgrObiCfg        ),
@@ -590,21 +667,13 @@ module safety_island_top import safety_island_pkg::*; #(
     .rst_ni,
     .testmode_i       ( test_enable_i ),
 
-    .sbr_ports_req_i  ( {axi_input_obi_req,
-                         core_instr_obi_req,
-                         core_data_obi_req,
-                         core_shadow_obi_req,
-                         dbg_req_obi_req} ),
-    .sbr_ports_rsp_o  ( {axi_input_obi_rsp,
-                         core_instr_obi_rsp,
-                         core_data_obi_rsp,
-                         core_shadow_obi_rsp,
-                         dbg_req_obi_rsp} ),
+    .sbr_ports_req_i  ( all_obi_mgr_req ),
+    .sbr_ports_rsp_o  ( all_obi_mgr_rsp ),
     .mgr_ports_req_o  ( all_sbr_obi_req ),
     .mgr_ports_rsp_i  ( all_sbr_obi_rsp ),
 
     .addr_map_i       ( MainAddrMap ),
-    .en_default_idx_i ( 5'b11111 ),
+    .en_default_idx_i ( '1 ),
     .default_idx_i    ( '0 )
   );
 

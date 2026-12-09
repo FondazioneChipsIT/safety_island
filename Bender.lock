@@ -33,6 +33,13 @@ packages:
     - axi
     - common_cells
     - common_verification
+  axi_stream:
+    revision: 54891ff40455ca94a37641b9da4604647878cc07
+    version: 0.1.1
+    source:
+      Git: https://github.com/pulp-platform/axi_stream.git
+    dependencies:
+    - common_cells
   clic:
     revision: 3aa6f06eb03e6c74b6fead5b1d42318f49a3cf32
     version: 3.0.0-rc1
@@ -42,8 +49,8 @@ packages:
     - common_cells
     - register_interface
   common_cells:
-    revision: 1281545696eb3fcba50ec5b4275993476a3c710e
-    version: 1.40.0
+    revision: 63b7c50d43e462b59506f69d341ff1e40202866d
+    version: 2.0.0-beta.3
     source:
       Git: https://github.com/pulp-platform/common_cells.git
     dependencies:
@@ -79,6 +86,18 @@ packages:
       Git: https://github.com/pulp-platform/fpu_div_sqrt_mvp.git
     dependencies:
     - common_cells
+  idma:
+    revision: 835353f842355fbfb6a4b47ba2a438a5ffbdb995
+    version: 0.7.4
+    source:
+      Git: https://github.com/pulp-platform/idma.git
+    dependencies:
+    - apb
+    - axi
+    - axi_stream
+    - common_cells
+    - common_verification
+    - obi
   obi:
     revision: 0155fc34e900c7c884e081c0a1114a247937ff69
     version: 0.1.7
@@ -108,8 +127,8 @@ packages:
     - common_cells
     - common_verification
   riscv-dbg:
-    revision: 358f90110220adf7a083f8b65d157e836d706236
-    version: 0.8.1
+    revision: deed17e18c0d61ce8dc554300bb4dd5c39be2a13
+    version: 0.10.1
     source:
       Git: https://github.com/pulp-platform/riscv-dbg.git
     dependencies:
