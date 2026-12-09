@@ -1,4 +1,8 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/*
+ * Copyright 2026 Fondazione Chips-IT.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 
 /* Test the fast interrupt extension of the core (SHADOW): on the interrupt
  * entry the core saves the 16 caller-saved registers (ra, t0-t2, a0-a7,

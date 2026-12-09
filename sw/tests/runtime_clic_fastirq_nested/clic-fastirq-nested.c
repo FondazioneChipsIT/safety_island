@@ -1,4 +1,8 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/*
+ * Copyright 2026 Fondazione Chips-IT.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 
 /* Test nested interrupts with the fast interrupt extension of the core
  * (SHADOW): every acknowledged interrupt moves sp down by 64 bytes and the

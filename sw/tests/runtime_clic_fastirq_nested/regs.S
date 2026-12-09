@@ -1,4 +1,8 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/*
+ * Copyright 2026 Fondazione Chips-IT.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 
 /* Interrupted code of the clic_fastirq_nested test.
  *

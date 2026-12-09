@@ -36,6 +36,7 @@ Many configurations are in the configuration object:
 | `UseTCLS`           | `1`              | Enable Triple-Core LockStep                           |
 | `NumInterrupts`     | `64`             | Number of input interrupts to the safety island       |
 | `NumMhpmCounters`   | `1`              | CV32: Number of performance counters                  |
+| `UseDMA`            | `1`              | Add the iDMA, see [DMA](#dma)                         |
 
 Some configurations are in the top-level module:
 
@@ -99,7 +100,7 @@ To simplify, we assume following configurations for address parameters. The addr
 | `32'h6020_4000` | `32'h6020_4040` | ECC manager                                |
 | `32'h6020_4040` | `32'h6020_6000` | Error - will respond with error            |
 | `32'h6020_6000` | `32'h6020_7000` | Simulation Printf (error when synthesized) |
-| `32'h6020_7000` | `32'h6020_8000` | Error - will respond with error            |
+| `32'h6020_7000` | `32'h6020_8000` | DMA configuration registers (error when `UseDMA` is 0) |
 | `32'h6020_8000` | `32'h6020_D000` | Timer                                      |
 | `32'h6020_D000` | `32'h6020_E000` | TCLS registers                             |
 | `32'h6020_E000` | `32'h6021_0000` | Error - will respond with error            |
@@ -109,6 +110,61 @@ To simplify, we assume following configurations for address parameters. The addr
 | `32'h6022_0020` | `32'h6022_0030` | Shadow bus error registers                 |
 | `32'h6022_0030` | `32'h6080_0000` | Error - will respond with error            |
 | `32'h6080_0000` | `32'hFFFF_FFFF` | External - routed to AXI output            |
+
+## DMA
+
+With `UseDMA` set to `1` the island has an [iDMA](https://github.com/pulp-platform/idma)
+(version 0.7.4) that copies data between the memory banks and the memory behind the AXI
+output, in any direction. A transfer is 1D: one source address, one destination address and a
+length in bytes, with no alignment constraint; or 2D: `reps` rows of `length` bytes, the start of
+a row being `src_stride` and `dst_stride` bytes after the start of the previous one (32-bit
+strides in two's complement: zero and negative ones are valid). A midend splits a 2D transfer into
+one 1D transfer per row.
+
+It is wired to the crossbar of the island, with no register bus in between: its configuration
+registers are a subordinate of the crossbar at `PeriphDmaCfg` (`DmaCfgAddrOffset` in
+`safety_island_pkg.sv`, `32'h6020_7000` in the memory map above), and its read and write ports
+are two more OBI managers. With `UseDMA` set to `0` the DMA is not instantiated, the registers
+answer with an error like any other unused address and the crossbar has two managers fewer.
+
+All the data goes through the crossbar: the DMA has no AXI port. An address outside the banks
+and the peripherals follows the default route of the crossbar to the AXI output, so the external
+memory is reached like it is by the cores, one 32-bit access per AXI transaction.
+
+Registers (offsets from the configuration address; the C header is
+`rtl/dma/idma_reg32_2d_regs_unpacked.h`):
+
+| Offset | Register     | Function                                                                |
+|--------|--------------|-------------------------------------------------------------------------|
+| `0x00` | `conf`       | `src_protocol` and `dst_protocol` (bits 14:12 and 17:15) must be `1` (OBI); `enable_nd` (bits 11:10) is `1` for a 2D transfer, `0` for a 1D one |
+| `0x04` | `status`     | `busy` bits; bit 8 is the midend, see below                             |
+| `0x44` | `next_id`    | A **read** launches the transfer and returns its id                     |
+| `0x84` | `done_id`    | Id of the last transfer finished                                        |
+| `0xD0` | `dst_addr`   | Destination address (of the first row)                                  |
+| `0xD4` | `src_addr`   | Source address (of the first row)                                       |
+| `0xD8` | `length`     | Length in bytes (of a row), 24 bits                                     |
+| `0xE0` | `dst_stride` | Bytes from the start of a row to the start of the next, destination (2D) |
+| `0xE4` | `src_stride` | The same for the source (2D)                                            |
+| `0xE8` | `reps`       | Number of rows (2D)                                                     |
+
+A transfer is finished when `(int32_t)(done_id - id) >= 0`. `sw/tests/runtime_dma` is the
+reference for the use, and also measures the throughput: in the testbench 1 KiB takes about 540
+cycles between the two banks (2 cycles per word) and about 4000 to or from the external memory,
+whose latency is that of the testbench. Rules:
+
+- The frontend keeps a launch until the midend has taken the whole transfer, and a second launch
+  before that is lost. A 1D transfer is taken at once; a 2D one when its last row is in the
+  backend, so wait for `done_id`, or for bit 8 of `status` (the midend) to be `0`, before the next
+  launch.
+- A transfer of zero rows or of zero bytes is refused: it writes nothing, takes an id and is
+  finished at once, before the transfers launched earlier that are still running. Launch it
+  when nothing else is running.
+- `enable_nd` selects 1D or 2D: the registers of the rows are ignored by a 1D transfer.
+
+The sources are in `rtl/dma`: `safety_island_dma.sv` is the island's wrapper (2D midend, backend
+`rw_obi`, transfer id generator and a converter that absorbs the responses, since the OBI of
+the island has no `rready`); the `idma_reg32_2d_*` files are generated, see
+[Generated files](#generated-files).
 
 ## Getting started
 
@@ -233,6 +289,19 @@ dependency, edit `requirements.txt` and source `bootstrap.sh` again.
 `make safed-hw-gen` uses the interpreter of `.venv` whenever it exists, even if
 it is not active in the shell, and warns when it does not exist.
 
+### Generated files
+
+`make safed-hw-gen` regenerates the files that are committed but come from a generator, and the
+CI fails if they are not up to date (`check-stale`):
+
+- the register blocks produced by `regtool.py`;
+- `rtl/dma/idma_reg32_2d_*` (register frontend of the iDMA with OBI interface, and its C header),
+  produced by `make safed-idma-gen`, which `safed-hw-gen` runs. It needs `bc` and the
+  `peakrdl` packages of `requirements.txt`.
+
+Regenerate after changing the `idma` version in `Bender.yml`, and commit the result. These
+files keep the license header of the iDMA.
+
 ### Dependencies
 
 `Bender.lock` is tracked and pins every dependency to a git revision. To start
@@ -248,6 +317,13 @@ the dependencies are checked out) depends on `Bender.lock`, and `sim/compile.tcl
 checks the dependencies out again and regenerates `sim/compile.tcl`. The check
 compares modification times, so a `Bender.lock` restored with an old timestamp
 is not noticed: run `make clean` then.
+
+`Bender.local` forces the versions of `register_interface`, `common_cells`, `axi`,
+`axi_stream`, `apb` and `obi` (each override has the reason in the file): the iDMA needs
+`common_cells` 2.0.0-beta.3, and the latest releases of the others work with it, while the
+revisions that the iDMA pins drop ports that the island still uses. Bender reads the file only
+when the island is the root package: a project that includes the island has to resolve these
+versions itself.
 
 ### FreeRTOS tests
 
@@ -271,6 +347,15 @@ The FreeRTOS flow does not work yet with this toolchain and testbench, see
 
 ### Known limitations
 
+- DMA: 1D and 2D transfers (no 3D) and OBI protocols only; no completion interrupt (poll
+  `done_id`); no error handling (the bus errors of a transfer are not reported, and a transfer
+  of zero bytes or zero rows gets an id and writes nothing); the external memory is reached one
+  32-bit access per AXI transaction, with 2 in flight, so a copy from or to it is much slower
+  than between banks (a DMA port with AXI bursts is not implemented); it is not protected by
+  TCLS. The timing and area of the
+  iDMA were not evaluated: the wrapper has no registered cut on the manager ports, so check
+  the paths through the crossbar in synthesis. A project that instantiates the island with its
+  own `safety_island_cfg_t` must add the `UseDMA` field.
 - `pulp-runtime` is cloned from the head of its `safety-island` branch, not from
   a fixed commit.
 - `pulp-runtime/bin/slm_hyper.py`, started by `make run`, has the shebang
