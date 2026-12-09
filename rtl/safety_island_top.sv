@@ -476,6 +476,7 @@ module safety_island_top import safety_island_pkg::*; #(
   logic dmi_rst_n, dmi_req_valid, dmi_req_ready, dmi_resp_valid, dmi_resp_ready;
   dm::dmi_req_t dmi_req;
   dm::dmi_resp_t dmi_resp;
+  logic dm_ndmreset;
 
   dmi_jtag #(
     .IdcodeValue(SafetyIslandCfg.PulpJtagIdCode)
@@ -510,7 +511,11 @@ module safety_island_top import safety_island_pkg::*; #(
     .clk_i,
     .rst_ni,
     .testmode_i           ( test_enable_i  ),
-    .ndmreset_o           (),
+    .next_dm_addr_i       ( '0             ),
+    // ndmreset is not used outside the debug module: acknowledging it at once sets `havereset`
+    // as riscv-dbg 0.8.1 did while `ndmreset_o` was asserted
+    .ndmreset_o           ( dm_ndmreset    ),
+    .ndmreset_ack_i       ( dm_ndmreset    ),
     .dmactive_o           (),
     .debug_req_o          ( debug_req                ),
     .unavailable_i        ( ~ActuallySelectableHarts ),
