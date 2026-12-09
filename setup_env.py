@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright 2025 ETH Zurich and University of Bologna.
+# Copyright 2026 Fondazione Chips-IT.
 # Solderpad Hardware License, Version 0.51, see LICENSE for details.
 # SPDX-License-Identifier: SHL-0.51
 """Create the project virtual environment (`.venv`) from `requirements.txt`.

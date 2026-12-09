@@ -28,6 +28,10 @@ sources:
   # Level 1
   - rtl/safety_island_pkg.sv
   - rtl/soc_ctrl/safety_soc_ctrl_reg_pkg.sv
+  - rtl/dma/idma_reg32_2d_addrmap_pkg.sv
+  - rtl/dma/idma_reg32_2d_reg_pkg.sv
+  - rtl/dma/idma_reg32_2d_reg_top.sv
+  - rtl/dma/idma_reg32_2d_top.sv
   - target: carfield
     files:
       - rtl/safety_island_bootrom_carfield.sv
@@ -39,6 +43,7 @@ sources:
       - rtl/tb/tb_fs_handler.sv
       - rtl/tb/riscv_pkg.sv
   # Level 2
+  - rtl/dma/safety_island_dma.sv
   - rtl/safety_core_wrap.sv
   - rtl/soc_ctrl/safety_soc_ctrl_reg_top.sv
   # Level 3
